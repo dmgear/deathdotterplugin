@@ -1,8 +1,6 @@
 package DeathDotter;
 
 import com.google.common.annotations.VisibleForTesting;
-import com.google.common.collect.ImmutableSet;
-import java.util.Set;
 import javax.inject.Inject;
 import com.google.inject.Provides;
 import net.runelite.api.Client;
@@ -25,13 +23,6 @@ import net.runelite.api.gameval.VarbitID;
     "entity", "entity hider", "wilderness", "emir's", "emir's arena", "pvp arena", "pvp world" })
 
 public class DeathDotterPlugin extends Plugin {
-
-  private static final Set<Integer> LMS_REGIONS = ImmutableSet.of(12344, 12600, 13658, 13659, 13660, 13914, 13915,
-      13916, 13918,
-      13919, 13920,
-      14174, 14175,
-      14176, 14430,
-      14431, 14432);
 
   @Inject
   private Client client;
@@ -135,25 +126,7 @@ public class DeathDotterPlugin extends Plugin {
   }
 
   private boolean isLms() {
-    Player localPlayer = client.getLocalPlayer();
-    if (localPlayer == null) {
-      return false;
-    }
-
-    WorldView worldView = localPlayer.getWorldView();
-    if (worldView == null) {
-      return false;
-    }
-
-    final int[] mapRegions = worldView.getMapRegions();
-
-    for (int region : mapRegions) {
-      if (LMS_REGIONS.contains(region)) {
-        return true;
-      }
-    }
-
-    return false;
+    return client.getVarbitValue(VarbitID.BR_INGAME) != 0;
   }
 
   private boolean isDeadman() {
