@@ -50,4 +50,9 @@ public interface DeathDotterConfig extends Config {
   default boolean activeInDeadman() {
     return true;
   }
+
+  @ConfigItem(keyName = "activeInPeteKayer", name = "Active in Pete Kayer fights", description = "Hide your player when overlapping Pete Kayer in his Penultimate or Final Challenge", section = activeAreasSection, position = 6)
+  default boolean activeInPeteKayer() {
+    return true;
+  }
 }

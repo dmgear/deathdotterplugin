@@ -5,12 +5,20 @@ import com.google.common.collect.ImmutableSet;
 import java.util.Set;
 import javax.inject.Inject;
 import com.google.inject.Provides;
+import net.runelite.api.Actor;
 import net.runelite.api.Client;
+import net.runelite.api.GameState;
+import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.Renderable;
 import net.runelite.api.WorldView;
 import net.runelite.api.WorldType;
 import net.runelite.api.coords.LocalPoint;
+import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.NpcChanged;
+import net.runelite.api.events.NpcDespawned;
+import net.runelite.api.events.NpcSpawned;
+import net.runelite.api.gameval.NpcID;
 import net.runelite.client.callback.RenderCallback;
 import net.runelite.client.callback.RenderCallbackManager;
 import net.runelite.client.config.ConfigManager;
@@ -47,8 +55,10 @@ public class DeathDotterPlugin extends Plugin {
   private boolean activeInPvpArena;
   private boolean activeInLms;
   private boolean activeInDeadman;
+  private boolean activeInPeteKayer;
   private boolean alwaysActive;
   private boolean hide2D;
+  private NPC peteKayer;
 
   private final RenderCallback drawListener = new RenderCallback() {
     @Override
@@ -71,6 +81,42 @@ public class DeathDotterPlugin extends Plugin {
   @Override
   protected void shutDown() {
     renderCallbackManager.unregister(drawListener);
+    peteKayer = null;
+  }
+
+  @Subscribe
+  public void onNpcSpawned(NpcSpawned event) {
+    trackPeteKayer(event.getNpc());
+  }
+
+  @Subscribe
+  public void onNpcChanged(NpcChanged event) {
+    trackPeteKayer(event.getNpc());
+  }
+
+  private void trackPeteKayer(NPC npc) {
+    int id = npc.getId();
+    // The non-combat PVPTUT_BOSS_TUTOR sits between the two sets of fight forms.
+    if ((id >= NpcID.PVPTUT_EXPERT_BOSS_MAGIC && id <= NpcID.PVPTUT_EXPERT_BOSS_MAGIC_MISTAKE)
+        || (id >= NpcID.PVPTUT_MEDIUM_BOSS_MAGIC && id <= NpcID.PVPTUT_MEDIUM_BOSS_MORE_MAGIC_THAN_RANGED)) {
+      peteKayer = npc;
+    } else if (peteKayer == npc) {
+      peteKayer = null;
+    }
+  }
+
+  @Subscribe
+  public void onNpcDespawned(NpcDespawned event) {
+    if (peteKayer == event.getNpc()) {
+      peteKayer = null;
+    }
+  }
+
+  @Subscribe
+  public void onGameStateChanged(GameStateChanged event) {
+    if (event.getGameState() == GameState.LOGIN_SCREEN || event.getGameState() == GameState.HOPPING) {
+      peteKayer = null;
+    }
   }
 
   @Subscribe
@@ -87,6 +133,7 @@ public class DeathDotterPlugin extends Plugin {
     activeInPvpArena = config.activeInPvpArena();
     activeInLms = config.activeInLms();
     activeInDeadman = config.activeInDeadman();
+    activeInPeteKayer = config.activeInPeteKayer();
     hide2D = config.hide2D();
   }
 
@@ -167,26 +214,26 @@ public class DeathDotterPlugin extends Plugin {
     return client.getVarbitValue(VarbitID.INSIDE_WILDERNESS) == 1;
   }
 
-  private boolean areModelsOverlapping(Player localPlayer, Player otherPlayer) {
-    if (localPlayer == null || otherPlayer == null) {
+  private boolean areModelsOverlapping(Player localPlayer, Actor other) {
+    if (localPlayer == null || other == null) {
       return false;
     }
 
-    if (localPlayer == otherPlayer) {
+    if (localPlayer == other) {
       return false;
     }
 
-    if (localPlayer.getWorldView() != otherPlayer.getWorldView()) {
+    if (localPlayer.getWorldView() != other.getWorldView()) {
       return false;
     }
 
     LocalPoint localLoc1 = localPlayer.getLocalLocation();
-    LocalPoint localLoc2 = otherPlayer.getLocalLocation();
+    LocalPoint localLoc2 = other.getLocalLocation();
     if (localLoc1 == null || localLoc2 == null) {
       return false;
     }
 
-    // Calculate squared distance between the two players
+    // Calculate squared distance between the two actors
     int dx = localLoc1.getX() - localLoc2.getX();
     int dy = localLoc1.getY() - localLoc2.getY();
 
@@ -211,12 +258,7 @@ public class DeathDotterPlugin extends Plugin {
     // Only the local player is ever hidden, so draw everything else without
     // running the area checks below for every entity on every frame
     Player local = client.getLocalPlayer();
-    if (local == null || renderable != local) {
-      return true;
-    }
-
-    // Draw everything when plugin shouldn't be active
-    if (!shouldPluginBeActive()) {
+    if (local == null || renderable != local || (drawingUi && !hide2D)) {
       return true;
     }
 
@@ -225,10 +267,18 @@ public class DeathDotterPlugin extends Plugin {
       return true;
     }
 
+    // Pete's fights are independent of the areas enabled for player overlaps.
+    if ((activeInPeteKayer || alwaysActive) && areModelsOverlapping(local, peteKayer)) {
+      return false;
+    }
+
+    if (!shouldPluginBeActive()) {
+      return true;
+    }
+
     for (Player otherPlayer : worldView.players()) {
       if (areModelsOverlapping(local, otherPlayer)) {
-        // Hide local player and hide 2D elements if hide2D is enabled
-        return !(drawingUi ? hide2D : true);
+        return false;
       }
     }
     return true;
